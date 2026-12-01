@@ -41,7 +41,8 @@
  * `position: relative; z-index: 1`. Jede ist ein eigener Stapelkontext, und
  * die folgenden Blöcke (gleicher `z-index`, später im Dokument) malten über
  * die Leiste – sie wirkte durchsichtig (gemeldet 27.11.2026). Für die Dauer
- * des Anklebens hebt der Hook solche Vorfahren auf den `z-index` der Leiste.
+ * des Anklebens hebt der Hook solche Vorfahren auf den `z-index` der Leiste –
+ * bis auf den äußersten, der sonst Staffbases Bearbeiten-Toolbar übermalt.
  *
  * Fläche und Linie der angeklebten Leiste laufen über die ganze
  * Fensterbreite (`::before` in `styles/navigation-menu.scss`); der Hook
@@ -100,16 +101,26 @@ function override(element: HTMLElement, property: string, value: string): () => 
  * Räumt den Vorfahren aus dem Weg, was die feste Leiste festhält:
  * wirkungslose Transformationen (Bezugskasten) und Stapelkontexte unter dem
  * `z-index` der Leiste. Gibt das Zurücksetzen zurück.
+ *
+ * Der äußerste Stapelkontext bleibt, wie er ist: Er steht – sobald die
+ * Transformation an `#content` fort ist – im selben Stapel wie Staffbases
+ * feste Chrome. Im alten UI ist das `.shadow-wrapper` (z 1) um den ganzen
+ * Seiteninhalt, die Bearbeiten-Toolbar hat z 2; auf 50 gehoben malte der
+ * Inhalt über die Toolbar (gemeldet 01.12.2026). Die Blöcke, die die Leiste
+ * übermalen könnten, liegen innerhalb dieser Hülle – dafür reichen die
+ * inneren Hüllen.
  */
 function freeAncestors(bar: HTMLElement): () => void {
   const restores: Array<() => void> = [];
+  const stacks: Array<{ node: HTMLElement; zIndex: number }> = [];
   for (let node = parentOf(bar); node instanceof HTMLElement; node = parentOf(node)) {
     const style = getComputedStyle(node);
     if (IDENTITY.test(style.transform)) restores.push(override(node, "transform", "none"));
     const zIndex = Number.parseInt(style.zIndex, 10);
-    if (style.position !== "static" && zIndex < STUCK_Z_INDEX) {
-      restores.push(override(node, "z-index", String(STUCK_Z_INDEX)));
-    }
+    if (style.position !== "static" && !Number.isNaN(zIndex)) stacks.push({ node, zIndex });
+  }
+  for (const { node, zIndex } of stacks.slice(0, -1)) {
+    if (zIndex < STUCK_Z_INDEX) restores.push(override(node, "z-index", String(STUCK_Z_INDEX)));
   }
   return () => restores.forEach((restore) => restore());
 }

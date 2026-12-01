@@ -66,6 +66,8 @@ beforeEach(() => {
   slotTop = 200;
   barShift = { x: 0, y: 0 };
   chrome.mockReturnValue(64);
+  // Tests stapeln bis an `body` (Elternteil des Render-Containers).
+  document.body.removeAttribute("style");
   window.history.replaceState(null, "", "/content/page/6a73580860fe1414378d4660");
 });
 
@@ -175,6 +177,41 @@ describe("useSticky", () => {
     scrollTo(120);
     expect(wrapper.style.zIndex).toBe("1");
     expect(wrapper.style.getPropertyPriority("z-index")).toBe("");
+  });
+
+  // Altes Staffbase-UI (gemeldet 01.12.2026): die äußerste Hülle
+  // (`.shadow-wrapper`, z 1) steht – ohne die Transformation an `#content` –
+  // im selben Stapel wie die Bearbeiten-Toolbar (`position: fixed`, z 2).
+  // Auf 50 gehoben, malte der ganze Seiteninhalt über die Toolbar.
+  it("lässt den äußersten Stapelkontext unangetastet, damit Staffbases Toolbar oben bleibt", () => {
+    const { slot } = mount();
+    // body > scroller > pageWrapper > section > block > slot
+    const block = slot.parentElement as HTMLElement;
+    const wrap = (child: HTMLElement): HTMLElement => {
+      const outer = document.createElement("div");
+      child.replaceWith(outer);
+      outer.append(child);
+      return outer;
+    };
+    const section = wrap(block);
+    const pageWrapper = wrap(section);
+    const scroller = wrap(pageWrapper);
+    for (const node of [block, section, pageWrapper]) {
+      node.style.position = "relative";
+      node.style.zIndex = "1";
+    }
+    // Positioniert, aber ohne eigenen Stapel: zählt nicht als äußerste Hülle.
+    scroller.style.position = "relative";
+
+    scrollTo(-500);
+    expect(block.style.zIndex).toBe(String(STUCK_Z_INDEX));
+    expect(section.style.zIndex).toBe(String(STUCK_Z_INDEX));
+    expect(pageWrapper.style.zIndex).toBe("1");
+    expect(scroller.style.zIndex).toBe("");
+
+    scrollTo(120);
+    expect(block.style.zIndex).toBe("1");
+    expect(section.style.zIndex).toBe("1");
   });
 
   it("klebt nicht, wenn Sticky aus ist", () => {
