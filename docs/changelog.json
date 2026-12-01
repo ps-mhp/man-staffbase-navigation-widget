@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.3.0-rc.8",
+      "date": "2026-12-01",
+      "entries": [
+        {
+          "type": "fix",
+          "text": "angeklebte Leiste übermalt Staffbases Bearbeiten-Toolbar nicht mehr"
+        }
+      ]
+    },
+    {
       "version": "0.3.0-rc.7",
       "date": "2026-11-27",
       "entries": [
@@ -111,16 +121,6 @@
         {
           "type": "fix",
           "text": "Dropdown im Top Layer, damit der Content Designer es nicht abschneidet"
-        }
-      ]
-    },
-    {
-      "version": "0.2.0-rc.2",
-      "date": "2026-11-06",
-      "entries": [
-        {
-          "type": "fix",
-          "text": "Pfeil nur bei sichtbaren Unterpunkten"
         }
       ]
     }
