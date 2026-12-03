@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.3.0-rc.9",
+      "date": "2026-12-03",
+      "entries": [
+        {
+          "type": "fix",
+          "text": "angeklebte Leiste deckt den Inhalt darunter wieder ab"
+        }
+      ]
+    },
+    {
       "version": "0.3.0-rc.8",
       "date": "2026-12-01",
       "entries": [
@@ -107,20 +117,6 @@
         {
           "type": "feat",
           "text": "Konfiguration in navigation-config, menu-id gilt je Schlüssel weiter"
-        }
-      ]
-    },
-    {
-      "version": "0.2.0-rc.4",
-      "date": "2026-11-06",
-      "entries": [
-        {
-          "type": "fix",
-          "text": "Abschnitt mit allein stehender Leiste so hoch wie die Leiste"
-        },
-        {
-          "type": "fix",
-          "text": "Dropdown im Top Layer, damit der Content Designer es nicht abschneidet"
         }
       ]
     }
