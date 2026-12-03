@@ -12,11 +12,11 @@
  */
 
 import React, { useRef } from "react";
-import { act, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 
 import { measureChromeHeight } from "@shared/staffbase-chrome";
 
-import { STUCK_CLASS, STUCK_Z_INDEX, shouldStick, useSticky } from "./use-sticky";
+import { STUCK_CLASS, shouldStick, useSticky } from "./use-sticky";
 
 jest.mock("@shared/staffbase-chrome", () => ({ measureChromeHeight: jest.fn(() => 64) }));
 
@@ -141,77 +141,72 @@ describe("useSticky", () => {
     expect(bar.getBoundingClientRect().top).toBe(64);
   });
 
-  // Altes Staffbase-UI: `#content` trägt `transform: matrix(1, 0, 0, 1, 0, 0)`.
-  it("schaltet wirkungslose Transformationen der Vorfahren nur beim Ankleben ab", () => {
-    const { slot } = mount();
-    const content = slot.parentElement as HTMLElement;
-    content.style.transform = "matrix(1, 0, 0, 1, 0, 0)";
-    const rotated = content.parentElement as HTMLElement;
-    rotated.style.transform = "rotate(1deg)";
+  describe("im Top Layer", () => {
+    const shown: HTMLElement[] = [];
+    const hidden: HTMLElement[] = [];
+    beforeEach(() => {
+      shown.length = 0;
+      hidden.length = 0;
+      Object.defineProperty(HTMLElement.prototype, "showPopover", {
+        configurable: true,
+        value(this: HTMLElement) {
+          shown.push(this);
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, "hidePopover", {
+        configurable: true,
+        value(this: HTMLElement) {
+          hidden.push(this);
+        },
+      });
+    });
+    afterEach(() => {
+      cleanup();
+      delete (HTMLElement.prototype as { showPopover?: unknown }).showPopover;
+      delete (HTMLElement.prototype as { hidePopover?: unknown }).hidePopover;
+    });
 
-    scrollTo(-500);
-    expect(content.style.transform).toBe("none");
-    expect(content.style.getPropertyPriority("transform")).toBe("important");
-    expect(rotated.style.transform).toBe("rotate(1deg)");
+    // Gemeldet 03.12.2026 (Seite „Feuerwehr/Einsatzfahrzeuge“): Tabelle und
+    // Seitenspalte folgten im Dokument mit gleichem `z-index` und malten über
+    // die Leiste; den äußersten Stapel zu heben verdeckte Staffbases Toolbar.
+    it("legt die angeklebte Leiste in den Top Layer und nimmt sie beim Lösen heraus", () => {
+      const { bar } = mount();
+      scrollTo(-500);
+      expect(bar).toHaveAttribute("popover", "manual");
+      expect(shown).toEqual([bar]);
 
-    scrollTo(120);
-    expect(content.style.transform).toBe("matrix(1, 0, 0, 1, 0, 0)");
-    expect(content.style.getPropertyPriority("transform")).toBe("");
-  });
+      scrollTo(-800);
+      expect(shown).toEqual([bar]);
 
-  // Altes Staffbase-UI: Hüllen mit `position: relative; z-index: 1`, die
-  // folgenden Blöcke malten über die Leiste.
-  it("hebt Stapelkontexte der Vorfahren nur beim Ankleben an", () => {
-    const { slot } = mount();
-    const wrapper = slot.parentElement as HTMLElement;
-    wrapper.style.position = "relative";
-    wrapper.style.zIndex = "1";
-    const high = wrapper.parentElement as HTMLElement;
-    high.style.position = "relative";
-    high.style.zIndex = "100";
+      scrollTo(120);
+      expect(hidden).toEqual([bar]);
+      expect(bar).not.toHaveAttribute("popover");
+    });
 
-    scrollTo(-500);
-    expect(wrapper.style.zIndex).toBe(String(STUCK_Z_INDEX));
-    expect(high.style.zIndex).toBe("100");
+    it("lässt Stapel und Transformationen der Vorfahren unangetastet", () => {
+      const { slot } = mount();
+      const wrapper = slot.parentElement as HTMLElement;
+      wrapper.style.position = "relative";
+      wrapper.style.zIndex = "1";
+      wrapper.style.transform = "matrix(1, 0, 0, 1, 0, 0)";
 
-    scrollTo(120);
-    expect(wrapper.style.zIndex).toBe("1");
-    expect(wrapper.style.getPropertyPriority("z-index")).toBe("");
-  });
+      scrollTo(-500);
+      expect(wrapper.style.zIndex).toBe("1");
+      expect(wrapper.style.transform).toBe("matrix(1, 0, 0, 1, 0, 0)");
+    });
 
-  // Altes Staffbase-UI (gemeldet 01.12.2026): die äußerste Hülle
-  // (`.shadow-wrapper`, z 1) steht – ohne die Transformation an `#content` –
-  // im selben Stapel wie die Bearbeiten-Toolbar (`position: fixed`, z 2).
-  // Auf 50 gehoben, malte der ganze Seiteninhalt über die Toolbar.
-  it("lässt den äußersten Stapelkontext unangetastet, damit Staffbases Toolbar oben bleibt", () => {
-    const { slot } = mount();
-    // body > scroller > pageWrapper > section > block > slot
-    const block = slot.parentElement as HTMLElement;
-    const wrap = (child: HTMLElement): HTMLElement => {
-      const outer = document.createElement("div");
-      child.replaceWith(outer);
-      outer.append(child);
-      return outer;
-    };
-    const section = wrap(block);
-    const pageWrapper = wrap(section);
-    const scroller = wrap(pageWrapper);
-    for (const node of [block, section, pageWrapper]) {
-      node.style.position = "relative";
-      node.style.zIndex = "1";
-    }
-    // Positioniert, aber ohne eigenen Stapel: zählt nicht als äußerste Hülle.
-    scroller.style.position = "relative";
+    // Das Dropdown liegt in der Leiste und schon im Top Layer; klebt die
+    // Leiste danach an, käme sie darüber zu liegen.
+    it("hebt ein offenes Dropdown wieder über die Leiste", () => {
+      const { bar } = mount();
+      const dropdown = document.createElement("div");
+      dropdown.setAttribute("popover", "manual");
+      bar.append(dropdown);
 
-    scrollTo(-500);
-    expect(block.style.zIndex).toBe(String(STUCK_Z_INDEX));
-    expect(section.style.zIndex).toBe(String(STUCK_Z_INDEX));
-    expect(pageWrapper.style.zIndex).toBe("1");
-    expect(scroller.style.zIndex).toBe("");
-
-    scrollTo(120);
-    expect(block.style.zIndex).toBe("1");
-    expect(section.style.zIndex).toBe("1");
+      scrollTo(-500);
+      expect(shown).toEqual([bar, dropdown]);
+      expect(hidden).toEqual([dropdown]);
+    });
   });
 
   it("klebt nicht, wenn Sticky aus ist", () => {
