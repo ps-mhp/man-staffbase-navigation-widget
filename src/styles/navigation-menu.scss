@@ -33,21 +33,13 @@
 
 // „Sticky“: unter der Kopfzeile angeklebt. Lage und Breite setzt
 // `use-sticky.ts` in Fensterkoordinaten; die Fläche deckt den Inhalt ab, der
-// darunter durchrollt. Sie liegt im Top Layer (`popover`, `use-sticky.ts`);
-// `inset`, `margin`, `border`, `padding`, `overflow` und die Farben heben die
-// Vorgaben des Browsers für `[popover]` auf. `z-index` gilt nur, wo der
-// Browser keinen Top Layer kann.
+// darunter durchrollt. `z-index` 50 (= `STUCK_Z_INDEX` in `use-sticky.ts`):
+// über Inhalt der Seite (dort bis 10 gemessen), unter Kopfzeile (210) und
+// Megamenü (102) des alten UIs und unter Kopfzeile und Menüs des neuen UIs.
+// Kein Top Layer: dort läge die Leiste auch über Staffbases Menüs.
 .man-nav--stuck {
   position: fixed;
-  inset: auto;
   z-index: 50;
-  height: auto;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  overflow: visible;
-  color: man("text");
-  background: transparent;
 
   // Fläche und Linie laufen über die ganze Fensterbreite, nicht nur bis zur
   // Flucht der Leiste (Vorgabe 27.11.2026). Versatz zur linken Fensterkante

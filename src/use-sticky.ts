@@ -28,20 +28,27 @@
  * (`menu-dropdown.tsx`) und muss ihre neue Lage schon sehen. Der Hook hängt
  * sich beim Einhängen der Leiste an, also vor jedem Dropdown.
  *
- * Die angeklebte Leiste liegt im Top Layer (`popover="manual"`), wie schon
- * das Dropdown. Im Fluss der Seite war sie Stapelkontexten und Bezugskästen
- * der Vorfahren ausgeliefert: Im alten UI steckt jeder Block in Hüllen mit
- * `position: relative; z-index: 1`, die folgenden Blöcke malten über die
- * Leiste (gemeldet 27.11. und 03.12.2026); die Hüllen anzuheben verdeckte je
- * nach Seite Staffbases Bearbeiten-Toolbar (gemeldet 01.12.2026). Im Top
- * Layer gilt kein `z-index`, `transform` oder `overflow` eines Vorfahren.
- * Die Toolbar überdeckt sie trotzdem nicht: Die Leiste steht unter deren
- * Unterkante (`measureChromeHeight`). Ein offenes Dropdown zeigt der Hook
- * danach neu, damit es über der Leiste bleibt.
+ * Steht ein Vorfahre mit `transform`, `filter` oder `contain`, ist er statt
+ * des Fensters der Bezugskasten für `fixed` – und rollt mit der Seite. Das
+ * alte Staffbase-UI setzt auf `#content` ein wirkungsloses
+ * `transform: matrix(1, 0, 0, 1, 0, 0)` (gemessen 27.11.2026). Solche
+ * Einheits-Transformationen schaltet der Hook für die Dauer des Anklebens ab
+ * (`transform: none`, sichtbar ändert sich nichts). Bleibt ein echter
+ * Bezugskasten, wird sein Versatz bei jedem Scrollen neu gemessen und
+ * herausgerechnet.
  *
- * Kann der Browser keinen Top Layer, bleibt die Leiste `position: fixed` im
- * Fluss. Für diesen Fall misst der Hook bei jedem Scrollen nach, ob ein
- * Bezugskasten die Leiste verschiebt, und rechnet den Versatz heraus.
+ * Gestapelt wird über `z-index`, nicht im Top Layer: Im Top Layer lag die
+ * Leiste auch über Haupt- und Untermenüs von Staffbase, die keinen Top Layer
+ * nutzen (gemeldet 09.12.2026). Im alten UI steckt der Block in Hüllen mit
+ * `position: relative; z-index: 1`, die folgenden Blöcke (gleicher
+ * `z-index`, später im Dokument) malten über die Leiste (gemeldet 27.11. und
+ * 03.12.2026). Für die Dauer des Anklebens hebt der Hook diese Hüllen auf
+ * den `z-index` der Leiste – genau die innerhalb des eigenen Blocks
+ * (`sb-custom-block`), bis einschließlich dessen äußerster Hülle. Hüllen um
+ * den ganzen Seiteninhalt (`.shadow-wrapper`) bleiben, wie sie sind: auf 50
+ * gehoben malte der Inhalt über Staffbases Bearbeiten-Toolbar (z 2, gemeldet
+ * 01.12.2026). Kopfzeile (210) und Megamenü (102) des alten UIs liegen
+ * darüber, ebenso Kopfzeile und Menüs des neuen UIs.
  *
  * Fläche und Linie der angeklebten Leiste laufen über die ganze
  * Fensterbreite (`::before` in `styles/navigation-menu.scss`); der Hook
@@ -73,25 +80,55 @@ interface Offset {
 
 const STYLED = ["top", "left", "width", "--man-nav-band-left", "--man-nav-band-width"] as const;
 
-/** Legt `bar` in den Top Layer, ein offenes Dropdown darin wieder darüber. */
-function raise(bar: HTMLElement): void {
-  if (typeof bar.showPopover !== "function") return;
-  bar.setAttribute("popover", "manual");
-  bar.showPopover();
-  for (const dropdown of bar.querySelectorAll<HTMLElement>("[popover]")) {
-    dropdown.hidePopover();
-    dropdown.showPopover();
-  }
+const IDENTITY = /^matrix\(1, 0, 0, 1, 0, 0\)$|^matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1\)$/;
+
+/** Die Hülle, in die Staffbase einen Custom-Block einhängt. */
+const BLOCK_BOUNDARY = "SB-CUSTOM-BLOCK";
+
+/** Der `z-index` der angeklebten Leiste (`styles/navigation-menu.scss`). */
+export const STUCK_Z_INDEX = 50;
+
+/** Der nächste Vorfahre, auch über die Grenze eines Shadow Roots hinweg. */
+function parentOf(element: Element): Element | null {
+  if (element.parentElement !== null) return element.parentElement;
+  const root = element.getRootNode();
+  return root instanceof ShadowRoot ? root.host : null;
 }
 
-function lower(bar: HTMLElement): void {
-  if (!bar.hasAttribute("popover")) return;
-  bar.hidePopover();
-  bar.removeAttribute("popover");
+/** Setzt `property` mit `!important`; gibt das Zurücksetzen zurück. */
+function override(element: HTMLElement, property: string, value: string): () => void {
+  const previous = element.style.getPropertyValue(property);
+  const priority = element.style.getPropertyPriority(property);
+  element.style.setProperty(property, value, "important");
+  return () => {
+    if (previous === "") element.style.removeProperty(property);
+    else element.style.setProperty(property, previous, priority);
+  };
+}
+
+/**
+ * Räumt den Vorfahren aus dem Weg, was die feste Leiste festhält:
+ * wirkungslose Transformationen (Bezugskasten, bis zur Wurzel) und
+ * Stapelkontexte unter dem `z-index` der Leiste (nur innerhalb des eigenen
+ * Blocks). Gibt das Zurücksetzen zurück.
+ */
+function freeAncestors(bar: HTMLElement): () => void {
+  const restores: Array<() => void> = [];
+  let inBlock = true;
+  for (let node = parentOf(bar); node instanceof HTMLElement; node = parentOf(node)) {
+    if (node.tagName === BLOCK_BOUNDARY) inBlock = false;
+    const style = getComputedStyle(node);
+    if (IDENTITY.test(style.transform)) restores.push(override(node, "transform", "none"));
+    if (!inBlock || style.position === "static") continue;
+    const zIndex = Number.parseInt(style.zIndex, 10);
+    if (!Number.isNaN(zIndex) && zIndex < STUCK_Z_INDEX) {
+      restores.push(override(node, "z-index", String(STUCK_Z_INDEX)));
+    }
+  }
+  return () => restores.forEach((restore) => restore());
 }
 
 function release(placeholder: HTMLElement, bar: HTMLElement): void {
-  lower(bar);
   bar.classList.remove(STUCK_CLASS);
   for (const property of STYLED) bar.style.removeProperty(property);
   placeholder.style.removeProperty("height");
@@ -125,10 +162,13 @@ export function useSticky(
     if (STUDIO_PATH.test(window.location.pathname)) return undefined;
 
     let offset: Offset | null = null;
+    let restoreAncestors: (() => void) | null = null;
 
     const unstick = (): void => {
       if (offset === null) return;
       release(placeholder, bar);
+      restoreAncestors?.();
+      restoreAncestors = null;
       offset = null;
     };
 
@@ -142,8 +182,8 @@ export function useSticky(
       }
       if (offset === null) {
         placeholder.style.height = `${slot.height}px`;
+        restoreAncestors = freeAncestors(bar);
         bar.classList.add(STUCK_CLASS);
-        raise(bar);
         offset = { x: 0, y: 0 };
       } else {
         placeholder.style.height = `${bar.offsetHeight}px`;
@@ -169,6 +209,7 @@ export function useSticky(
       window.removeEventListener("scroll", update, { capture: true });
       window.removeEventListener("resize", remeasure);
       release(placeholder, bar);
+      restoreAncestors?.();
     };
   }, [placeholderRef, barRef, enabled]);
 }
