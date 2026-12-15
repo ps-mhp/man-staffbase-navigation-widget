@@ -62,6 +62,7 @@
 import { RefObject, useEffect } from "react";
 
 import { measureChromeHeight } from "@shared/staffbase-chrome";
+import { registerStickyBar } from "@shared/sticky-bars";
 
 /** Die Klasse der angeklebten Leiste (`styles/navigation-menu.scss`). */
 export const STUCK_CLASS = "man-nav--stuck";
@@ -163,6 +164,8 @@ export function useSticky(
 
     let offset: Offset | null = null;
     let restoreAncestors: (() => void) | null = null;
+    // Sprünge anderer Widgets (Anker-Navigation) rechnen die Leiste ein.
+    const unregister = registerStickyBar(placeholder);
 
     const unstick = (): void => {
       if (offset === null) return;
@@ -208,6 +211,7 @@ export function useSticky(
     return () => {
       window.removeEventListener("scroll", update, { capture: true });
       window.removeEventListener("resize", remeasure);
+      unregister();
       release(placeholder, bar);
       restoreAncestors?.();
     };
